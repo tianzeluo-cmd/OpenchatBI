@@ -34,6 +34,10 @@ tests/
 ├── test_memory.py                       # Memory management tests
 ├── test_plotly_utils.py                 # Plotly utilities tests
 ├── test_incomplete_tool_calls.py        # Incomplete tool call handling tests
+├── test_evaluation_scoring.py           # Layered eval scoring tests
+│
+├── LangSmith Evaluation Tests
+│   └── evals/                           # LangSmith-ready offline evaluation suites
 │
 └── Context Management Tests
     └── context_management/              # Context management test suite (see context_management/README.md)
@@ -101,6 +105,9 @@ uv run pytest tests/test_memory.py tests/test_plotly_utils.py
 
 # Run incomplete tool call tests
 uv run pytest tests/test_incomplete_tool_calls.py
+
+# Run LangSmith-ready smoke evals locally without syncing
+LANGSMITH_TEST_TRACKING=false uv run pytest tests/evals/test_langsmith_smoke_cases.py
 ```
 
 ## Test Configuration

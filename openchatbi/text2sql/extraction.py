@@ -1,5 +1,6 @@
 """Information extraction module for text2sql processing."""
 
+import re
 import traceback
 from collections.abc import Callable
 from datetime import date
@@ -8,7 +9,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from openchatbi.graph_state import SQLGraphState
+from openchatbi.graph_state import SQLGraphState, build_source_state_update, get_source_state
 from openchatbi.llm.llm import call_llm_chat_model_with_retry
 from openchatbi.prompts.system_prompt import get_basic_knowledge, get_extraction_prompt_template
 from openchatbi.utils import extract_json_from_answer, get_text_from_content, log
@@ -46,7 +47,51 @@ def parse_extracted_info_json(llm_answer_content: Any) -> dict[str, Any]:
     return result
 
 
-def information_extraction(llm: BaseChatModel) -> Callable:
+_EXPLICIT_TIME_PATTERNS = [
+    r"\b\d{4}-\d{1,2}-\d{1,2}\b",
+    r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",
+    r"\b(today|yesterday|tomorrow|daily|weekly|monthly|yearly|trend)\b",
+    r"\b(last|past|previous|recent|from|to|between|since)\b",
+    r"(今天|昨天|前天|明天|最近|过去|近|上周|本周|下周|上月|本月|下月|今年|去年|趋势|按天|按周|按月|从.+到.+)",
+]
+
+_DEFAULT_TIME_PHRASES = [
+    "last 7 days",
+    "past 7 days",
+    "for the last 7 days",
+    "最近7天",
+    "过去7天",
+    "近7天",
+]
+
+
+def _has_explicit_time_requirement(user_input: str) -> bool:
+    text = user_input.strip()
+    if not text:
+        return False
+    return any(re.search(pattern, text, flags=re.IGNORECASE) for pattern in _EXPLICIT_TIME_PATTERNS)
+
+
+def _remove_unrequested_time_defaults(parsed_result: dict[str, Any], user_input: str) -> dict[str, Any]:
+    if _has_explicit_time_requirement(user_input):
+        return parsed_result
+
+    sanitized = dict(parsed_result)
+    sanitized.pop("start_time", None)
+    sanitized.pop("end_time", None)
+    if "timezone" in sanitized and not re.search(r"\b(utc|gmt|cet|est|pst|cst)\b", user_input, flags=re.IGNORECASE):
+        sanitized.pop("timezone", None)
+
+    rewrite_question = sanitized.get("rewrite_question")
+    if isinstance(rewrite_question, str):
+        lowered = rewrite_question.lower()
+        if any(phrase in lowered for phrase in _DEFAULT_TIME_PHRASES):
+            sanitized["rewrite_question"] = user_input
+
+    return sanitized
+
+
+def information_extraction(llm: BaseChatModel, source_type: str = "sql") -> Callable:
     """Create function to extract information from questions.
 
     Args:
@@ -65,7 +110,8 @@ def information_extraction(llm: BaseChatModel) -> Callable:
         Returns:
             dict: Updated state with extracted information.
         """
-        messages = state["messages"]
+        source_state = get_source_state(state, source_type)
+        messages = source_state["messages"]
         last_message = messages[-1]
         user_input = last_message.content
         log(f"information_extraction: {user_input}")
@@ -77,17 +123,22 @@ def information_extraction(llm: BaseChatModel) -> Callable:
         if response:
             log(response)
             if response.tool_calls:
-                return {"messages": [response]}
+                return build_source_state_update(state, {"messages": [response]}, source_type)
             else:
                 llm_answer_content = response.content
                 parsed_result = parse_extracted_info_json(llm_answer_content)
-                return {
+                parsed_result = _remove_unrequested_time_defaults(parsed_result, str(user_input))
+                return build_source_state_update(state, {
                     "messages": [response],
                     "rewrite_question": parsed_result.get("rewrite_question"),
                     "info_entities": parsed_result,
-                }
+                }, source_type)
         else:
-            return {"messages": [AIMessage(role="system", content="{}")]}
+            return build_source_state_update(
+                state,
+                {"messages": [AIMessage(role="system", content="{}")]},
+                source_type,
+            )
 
     return _extract
 
@@ -101,7 +152,8 @@ def information_extraction_conditional_edges(state: SQLGraphState):
     Returns:
         str: Next node ('ask_human', 'search_knowledge', 'next', or 'end').
     """
-    messages = state["messages"]
+    source_state = get_source_state(state)
+    messages = source_state["messages"]
     last_message = messages[-1]
     tool_calls = None
     if isinstance(last_message, AIMessage):
@@ -116,7 +168,7 @@ def information_extraction_conditional_edges(state: SQLGraphState):
             print(f"Unknown tool call: {tool_calls[0]['name']}")
             return "end"
     else:
-        if "rewrite_question" in state:
+        if "rewrite_question" in source_state:
             return "next"
         else:
             return "end"

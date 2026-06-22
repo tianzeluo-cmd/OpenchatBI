@@ -3,60 +3,55 @@ import os
 
 from openchatbi.catalog.catalog_loader import load_catalog_from_data_warehouse
 from openchatbi.catalog.catalog_store import CatalogStore
-from openchatbi.catalog.store.file_system import FileSystemCatalogStore
+from openchatbi.catalog.registry import create_catalog_store_from_registry, get_registered_store_types
+
+# Ensure built-in store implementations are registered on import
+import openchatbi.catalog.store  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
 
-# Factory function for creating CatalogStore instances
 def create_catalog_store(
     store_type: str, auto_load: bool = True, data_warehouse_config: dict = None, **kwargs
 ) -> CatalogStore:
-    """
-    Create a CatalogStore instance
+    """Create a CatalogStore instance via the registry.
 
     Args:
-        store_type (str): Storage type, supports 'file_system'
-        auto_load (bool): Whether to autoload from database if catalog files don't exist
-        data_warehouse_config (dict): Data warehouse configuration dictionary
-        **kwargs: Other parameters
+        store_type: Registered store type identifier (e.g. ``"file_system"``).
+        auto_load: Whether to autoload from data warehouse when catalog is empty.
+        data_warehouse_config: Data warehouse configuration dictionary.
+        **kwargs: Forwarded to the store class constructor.
 
     Returns:
-        CatalogStore: CatalogStore instance
+        A configured :class:`CatalogStore` instance.
 
     Raises:
-        ValueError: If the storage type is not supported
+        ValueError: If *store_type* is not registered.
     """
-    if store_type == "file_system":
-        data_path = kwargs.get("data_path", "data")
-        # convert relative path to absolute path
+    # Resolve relative data_path for file-system based stores
+    if "data_path" in kwargs:
+        data_path = kwargs["data_path"]
         if not data_path.startswith("/"):
-            data_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), data_path)
-        catalog_store = FileSystemCatalogStore(data_path, data_warehouse_config)
+            kwargs["data_path"] = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(__file__))), data_path
+            )
 
-        # Check if autoload is enabled and if catalog files are missing
-        if auto_load:
-            _auto_load_catalog_if_needed(catalog_store)
+    catalog_store = create_catalog_store_from_registry(
+        store_type, data_warehouse_config=data_warehouse_config, **kwargs
+    )
 
-        return catalog_store
-    else:
-        raise ValueError(f"Unsupported storage type: {store_type}")
+    if auto_load:
+        _auto_load_catalog_if_needed(catalog_store)
+
+    return catalog_store
 
 
 def _auto_load_catalog_if_needed(catalog_store: CatalogStore) -> None:
-    """
-    Autoload catalog from data warehouse if catalog files are missing or empty
-
-    Args:
-        catalog_store (CatalogStore): The catalog store instance
-    """
-
-    # Check if catalog store has existing data using the store's own check_exists method
+    """Autoload catalog from data warehouse if catalog files are missing or empty."""
     if not catalog_store.check_exists():
         logger.info("Catalog files missing or empty, attempting to load from data warehouse...")
 
         try:
-            # Get data warehouse config from loaded configuration
             data_warehouse_config = catalog_store.get_data_warehouse_config()
             if not data_warehouse_config:
                 logger.warning("No data warehouse configuration found, skipping autoload")
@@ -67,7 +62,6 @@ def _auto_load_catalog_if_needed(catalog_store: CatalogStore) -> None:
                 logger.warning("No data warehouse URI found in configuration, skipping autoload")
                 return
 
-            # load catalog from data warehouse
             success = load_catalog_from_data_warehouse(catalog_store)
 
             if success:

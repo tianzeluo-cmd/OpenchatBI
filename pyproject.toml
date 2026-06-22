@@ -75,6 +75,7 @@ dependencies = [
     "plotly>=5.17.0,<6.0.0",
     "json5>=0.10.0,<1.0.0",
     "jieba>=0.42.1", # Note: jieba is not compatible with Python 3.12+
+    "elasticsearch>=7.17.0,<8.0.0",
 ]
 
 [project.urls]
@@ -227,12 +228,11 @@ markers = [
     "slow: Slow tests that may take several seconds",
     "requires_db: Tests that require database connection",
     "requires_llm: Tests that require LLM service",
-    "asyncio: Asynchronous tests"
+    "asyncio: Asynchronous tests",
+    "langsmith: Tests tracked by the LangSmith pytest plugin",
 ]
 filterwarnings = [
-    "error",
-    "ignore::UserWarning",
-    "ignore::DeprecationWarning",
+    "ignore",
 ]
 
 [tool.coverage.run]

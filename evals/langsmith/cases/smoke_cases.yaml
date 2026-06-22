@@ -1,0 +1,19 @@
+cases:
+  - id: es_article_search_by_author
+    description: ES data retrieval request should route into text2sql against the article index.
+    tags:
+      - smoke
+      - es
+      - routing
+      - text2sql
+    user_message: 检索作者为Jerry的文章记录
+    expected:
+      route:
+        route: data_retrieval
+      text2sql:
+        should_invoke: true
+        catalog_store_type: elasticsearch
+        schema_selection:
+          - default.article_test
+      answer:
+        final_answer:

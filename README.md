@@ -185,6 +185,115 @@ Run Gradio based UI:
 python sample_ui/streaming_ui.py
 ```
 
+## Use As SDK
+
+You can also embed OpenChatBI into another Python project and inject your own catalog store, LLM objects, and SOP
+document directory at initialization time.
+
+```python
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+
+from openchatbi import OpenChatBILLMConfig, OpenChatBISDK
+from openchatbi.catalog import create_catalog_store
+
+catalog_store = create_catalog_store(
+    store_type="file_system",
+    data_path="./example",
+    auto_load=False,
+    data_warehouse_config={
+        "source_type": "sql",
+        "uri": "sqlite:///example/tracking_orders.sqlite",
+        "database_name": "main",
+    },
+)
+
+sdk = OpenChatBISDK(
+    catalog_store=catalog_store,
+    llm=OpenChatBILLMConfig(
+        default_llm=ChatOpenAI(model="gpt-4o-mini"),
+        embedding_model=OpenAIEmbeddings(model="text-embedding-3-small"),
+    ),
+    sop_docs_path="./sop_docs",
+    organization="Your Company",
+    dialect="sqlite",
+)
+
+result = sdk.invoke("最近7天订单趋势怎么样？", thread_id="demo-thread", user_id="demo-user")
+print(result["messages"][-1].content)
+```
+
+If you already manage your own async service, use `await sdk.ainvoke(...)` or `sdk.astream(...)`.
+
+## LangSmith Observability
+
+OpenChatBI can emit LangSmith traces for LangGraph execution, tool calls, and request metadata.
+
+Set these environment variables before running the API, UI, or SDK consumer:
+
+```bash
+export LANGSMITH_TRACING=true
+export LANGSMITH_API_KEY=your_langsmith_api_key
+export LANGSMITH_PROJECT=openchatbi-dev
+export OPENCHATBI_ENV=dev
+export OPENCHATBI_PROMPT_VERSION=router-v3_text2sql-v7
+```
+
+The SDK and sample API automatically attach useful metadata and tags such as:
+
+- `user_id`
+- `thread_id`
+- `provider`
+- `organization`
+- `dialect`
+- `catalog_source_type`
+- `prompt_version`
+
+During execution, OpenChatBI also updates the active trace with:
+
+- `route_intent`
+- `selected_schema`
+- `generated_query`
+- `generated_query_kind`
+- `query_execution_status`
+
+In `sample_api/async_api.py`, you can also pass request-level `tags` and `metadata` in the request body.
+
+## LangSmith Prompt Management
+
+OpenChatBI can also manage prompts in LangSmith instead of reading only from local Markdown files.
+
+### Sync local prompts to LangSmith
+
+```bash
+export LANGSMITH_API_KEY=your_langsmith_api_key
+python scripts/sync_langsmith_prompts.py
+```
+
+This syncs all registered prompt files under `openchatbi/prompts/` to LangSmith, including the SQL dialect prompt.
+
+### Use LangSmith-hosted prompts at runtime
+
+```bash
+export OPENCHATBI_PROMPT_SOURCE=langsmith
+export OPENCHATBI_LANGSMITH_PROMPT_PREFIX=openchatbi
+export OPENCHATBI_LANGSMITH_PROMPT_OWNER=your_handle
+export OPENCHATBI_LANGSMITH_PROMPT_TAG=latest
+export OPENCHATBI_LANGSMITH_PROMPT_FALLBACK=true
+```
+
+Behavior:
+
+- `OPENCHATBI_PROMPT_SOURCE=local`
+  Use repository prompt files only
+- `OPENCHATBI_PROMPT_SOURCE=langsmith`
+  Pull prompts from LangSmith first, then fall back to local files if enabled
+
+Managed prompt names are generated like:
+
+- `agent_prompt` -> `your_handle/openchatbi-agent-prompt`
+- `schema_linking_prompt` -> `your_handle/openchatbi-schema-linking-prompt`
+- `sql_dialect_presto` -> `your_handle/openchatbi-sql-dialect-presto`
+
 ## Configuration Instructions
 
 The configuration template is provided at `config.yaml.template`. Key configuration sections include:

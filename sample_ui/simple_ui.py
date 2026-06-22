@@ -10,6 +10,7 @@ from langgraph.types import Command
 
 from openchatbi import config
 from openchatbi.agent_graph import build_agent_graph_sync
+from openchatbi.observability import enrich_run_config
 from openchatbi.tool.memory import get_sync_memory_store
 from openchatbi.utils import get_report_download_response, log
 from sample_ui.style import custom_css
@@ -32,7 +33,13 @@ app = FastAPI()
 def chat_fn(message: str, history: list[tuple[str, str]], user_id: str = "default", session_id: str = "default") -> str:
     """Chat function for Gradio interface."""
     user_session_id = f"{user_id}-{session_id}"
-    config = {"configurable": {"thread_id": user_session_id, "user_id": user_id}}
+    run_config = enrich_run_config(
+        None,
+        config=config.get(),
+        user_id=user_id,
+        thread_id=user_session_id,
+        metadata={"ui": "gradio"},
+    )
 
     if session_interrupt[user_session_id]:
         inputs = Command(resume=message)
@@ -40,8 +47,8 @@ def chat_fn(message: str, history: list[tuple[str, str]], user_id: str = "defaul
         inputs = {"messages": [{"role": "user", "content": message}]}
 
     # Use synchronous call
-    result = graph.invoke(inputs, config=config)
-    state = graph.get_state(config)
+    result = graph.invoke(inputs, config=run_config)
+    state = graph.get_state(run_config)
     if state.interrupts:
         log(f"state.interrupts: {state.interrupts}")
         output_content = state.interrupts[0].value.get("text")

@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from openchatbi.graph_state import SQLGraphState
 from openchatbi.text2sql.extraction import (
+    _remove_unrequested_time_defaults,
     generate_extraction_prompt,
     information_extraction,
     information_extraction_conditional_edges,
@@ -220,3 +221,23 @@ class TestText2SQLExtraction:
                 assert False, "Expected exception to be raised"
             except Exception as e:
                 assert "LLM error" in str(e)
+
+    def test_remove_unrequested_time_defaults(self):
+        """Should drop default time windows when user did not ask for time."""
+        parsed_result = {
+            "rewrite_question": "Retrieve all article records where the author is 'Jerry' for the last 7 days.",
+            "keywords": ["article", "author", "Jerry"],
+            "dimensions": ["author"],
+            "metrics": [],
+            "filter": ["author LIKE '%Jerry%'"],
+            "start_time": "2026-04-09 00:00:00",
+            "end_time": "2026-04-16 23:59:59",
+            "timezone": "UTC",
+        }
+
+        result = _remove_unrequested_time_defaults(parsed_result, "检索作者为Jerry的文章记录")
+
+        assert "start_time" not in result
+        assert "end_time" not in result
+        assert "timezone" not in result
+        assert result["rewrite_question"] == "检索作者为Jerry的文章记录"

@@ -34,14 +34,11 @@ Identify measurable quantities that can be aggregated:
   - Example: For "click-through rate", extract ["click-through rate", "clicks", "impressions"]
 
 ### 1.4 Time Range (Optional)
-**start_time** and **end_time**: Convert relative time expressions to absolute timestamps if the question is related to date/time like trends, aggregated metric, etc.
+**start_time** and **end_time**: Convert relative time expressions to absolute timestamps only when the user explicitly asks for a time range or clearly implies one with words like "yesterday", "last 7 days", "from X to Y", "trend", "weekly", "monthly", etc.
 - Format: `'%Y-%m-%d %H:%M:%S'`
 - Handle expressions like "yesterday", "last 7 days", "from X to Y"
-- Default to "last 7 days" if no time range and granularity specified
-- Specific default if user mentioned granularity:
-  - Weekly -> "last 12 weeks"
-  - Monthly -> "last 12 months"
-  - Yearly -> "Full data"
+- Do not add any default time range if the user did not ask for one
+- If no explicit time range is requested, omit `start_time` and `end_time`
 
 **Example**:
 ```
@@ -81,7 +78,7 @@ Transform the original question into a clear, comprehensive query specification.
 
 **Enhancement Rules**:
 - Add metric definitions in brackets: "CTR" → "click-through rate (clicks/impressions)"
-- Include default time range if none specified
+- Do not add a time range unless the user explicitly asks for one
 - Include visualization preference if provided by user
 - Preserve user intent while adding necessary context
 - Use conversation history to fill gaps

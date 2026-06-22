@@ -7,7 +7,9 @@ from unittest.mock import MagicMock
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
 
+from openchatbi.catalog import CatalogStore
 from openchatbi.catalog.factory import create_catalog_store
+from openchatbi.runtime import get_runtime_config
 from openchatbi.utils import log
 
 
@@ -56,6 +58,8 @@ class Config(BaseModel):
 
     # Catalog Store
     catalog_store: Any = None
+    catalog_stores: dict[str, Any] = {}
+    default_catalog_store: str | None = None
 
     # Path to the vector database file
     vector_db_path: str = None
@@ -117,6 +121,9 @@ class ConfigLoader:
         Raises:
             ValueError: If the configuration has not been loaded.
         """
+        runtime_config = get_runtime_config()
+        if runtime_config is not None:
+            return runtime_config
         if self._config is None:
             raise ValueError("Configuration has not been loaded. Please call load() or set() first.")
         return self._config
@@ -199,8 +206,6 @@ class ConfigLoader:
 
         if not config_data.get("embedding_model"):
             log("WARN: Missing LLM config key: embedding_model, will use BM25 based retrival only")
-        if "data_warehouse_config" not in config_data:
-            raise ValueError("Missing Data Warehouse config key: data_warehouse_config")
 
         # Load BI configuration
         if "bi_config_file" in config_data:
@@ -208,22 +213,7 @@ class ConfigLoader:
             bi_config.update(config_data.get("bi_config", {}))
             config_data["bi_config"] = bi_config
 
-        if "catalog_store" in config_data:
-            if "store_type" not in config_data["catalog_store"]:
-                raise ValueError("catalog_store must have a store_type field.")
-            catalog_store = create_catalog_store(
-                **config_data["catalog_store"],
-                auto_load=config_data["catalog_store"].get("auto_load", True),
-                data_warehouse_config=config_data.get("data_warehouse_config"),
-            )
-        else:
-            log("Catalog store config key `catalog_store` not found. Using default file system store.")
-            catalog_store = create_catalog_store(
-                store_type="file_system",
-                auto_load=True,
-                data_warehouse_config=config_data.get("data_warehouse_config"),
-            )
-        config_data["catalog_store"] = catalog_store
+        self._process_catalog_stores(config_data)
 
         for config_key in self.llm_configs:
             config_item = config_data.get(config_key)
@@ -276,6 +266,82 @@ class ConfigLoader:
 
         config_data["llm_providers"] = providers
 
+    def _process_catalog_stores(self, config_data: dict[str, Any]) -> None:
+        """Resolve single or multiple catalog store configs."""
+        catalog_stores_cfg = config_data.get("catalog_stores")
+        if catalog_stores_cfg:
+            if not isinstance(catalog_stores_cfg, dict):
+                raise ValueError("catalog_stores must be a mapping of catalog_key -> config")
+
+            resolved_catalog_stores: dict[str, Any] = {}
+            for catalog_key, store_cfg in catalog_stores_cfg.items():
+                if isinstance(store_cfg, CatalogStore):
+                    resolved_catalog_stores[str(catalog_key)] = store_cfg
+                    continue
+                if not isinstance(store_cfg, dict):
+                    raise ValueError(f"catalog_stores.{catalog_key} must be a mapping")
+                if "store_type" not in store_cfg:
+                    raise ValueError(f"catalog_stores.{catalog_key} must have a store_type field.")
+                data_warehouse_config = store_cfg.get("data_warehouse_config")
+                if not isinstance(data_warehouse_config, dict):
+                    raise ValueError(
+                        f"catalog_stores.{catalog_key} must include a data_warehouse_config mapping."
+                    )
+                catalog_store_config = dict(store_cfg)
+                catalog_store_config.pop("data_warehouse_config", None)
+                auto_load = catalog_store_config.pop("auto_load", True)
+                resolved_catalog_stores[str(catalog_key)] = create_catalog_store(
+                    **catalog_store_config,
+                    auto_load=auto_load,
+                    data_warehouse_config=data_warehouse_config,
+                )
+
+            default_catalog_key = config_data.get("default_catalog_store")
+            if default_catalog_key is None:
+                default_catalog_key = next(iter(resolved_catalog_stores.keys()), None)
+            if default_catalog_key not in resolved_catalog_stores:
+                raise ValueError(
+                    f"Unknown default_catalog_store '{default_catalog_key}'. "
+                    f"Available: {sorted(resolved_catalog_stores.keys())}"
+                )
+
+            config_data["catalog_stores"] = resolved_catalog_stores
+            config_data["default_catalog_store"] = default_catalog_key
+            config_data["catalog_store"] = resolved_catalog_stores[default_catalog_key]
+            config_data["data_warehouse_config"] = config_data["catalog_store"].get_data_warehouse_config()
+            return
+
+        if "data_warehouse_config" not in config_data:
+            raise ValueError("Missing Data Warehouse config key: data_warehouse_config")
+
+        if "catalog_store" in config_data:
+            if isinstance(config_data["catalog_store"], CatalogStore):
+                catalog_store = config_data["catalog_store"]
+                config_data["data_warehouse_config"] = catalog_store.get_data_warehouse_config()
+                config_data["catalog_store"] = catalog_store
+                config_data["catalog_stores"] = {"default": catalog_store}
+                config_data["default_catalog_store"] = "default"
+                return
+            if "store_type" not in config_data["catalog_store"]:
+                raise ValueError("catalog_store must have a store_type field.")
+            catalog_store_config = dict(config_data["catalog_store"])
+            auto_load = catalog_store_config.pop("auto_load", True)
+            catalog_store = create_catalog_store(
+                **catalog_store_config,
+                auto_load=auto_load,
+                data_warehouse_config=config_data.get("data_warehouse_config"),
+            )
+        else:
+            log("Catalog store config key `catalog_store` not found. Using default file system store.")
+            catalog_store = create_catalog_store(
+                store_type="file_system",
+                auto_load=True,
+                data_warehouse_config=config_data.get("data_warehouse_config"),
+            )
+        config_data["catalog_store"] = catalog_store
+        config_data["catalog_stores"] = {"default": catalog_store}
+        config_data["default_catalog_store"] = "default"
+
     def load_bi_config(self, bi_config_file: str) -> dict[str, Any]:
         """Load BI configuration from a YAML file.
 
@@ -317,3 +383,11 @@ class ConfigLoader:
         """
         self._process_config_dict(config)
         self._config = Config.from_dict(config)
+
+    def resolve(self, config: dict[str, Any] | Config) -> Config:
+        """Resolve a config dict into a Config object without mutating global state."""
+        if isinstance(config, Config):
+            return config
+        config_data = dict(config)
+        self._process_config_dict(config_data)
+        return Config.from_dict(config_data)

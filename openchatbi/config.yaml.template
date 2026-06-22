@@ -46,19 +46,33 @@ context_config:
 timeseries_forecasting_service_url: "http://localhost:8765"
 
 # Catalog store configuration
-catalog_store:
-  store_type: file_system
-  data_path: ./example
-
-# Data warehouse configuration
-data_warehouse_config:
-  uri: "presto://{user_name}@domain:8080/db/default"
-  include_tables:
-    - null  # null means include all tables, or specify yaml list
-  database_name: "db.default"  # database name to use in catalog
-  token_service: "https://tokens-domain:8080/v1"
-  user_name: TOKEN_SERVICE_USER_NAME
-  password: TOKEN_SERVICE_PASSWORD
+# You can configure one or more catalog stores. The default catalog is used by normal queries.
+# Troubleshooting flows can choose among all configured catalogs.
+default_catalog_store: presto
+catalog_stores:
+  presto:
+    store_type: mysql
+    data_path: ./example/presto
+    auto_load: true
+    data_warehouse_config:
+      source_type: sql
+      uri: "presto://{user_name}@domain:8080/db/default"
+      include_tables:
+        - null  # null means include all tables, or specify yaml list
+      database_name: "db.default"  # database name to use in catalog
+      token_service: "https://tokens-domain:8080/v1"
+      user_name: TOKEN_SERVICE_USER_NAME
+      password: TOKEN_SERVICE_PASSWORD
+  elasticsearch:
+    store_type: elasticsearch
+    data_path: ./example/es
+    auto_load: false
+    data_warehouse_config:
+      source_type: elasticsearch
+      uri: "http://localhost:9200"
+      include_entities:
+        - article_test
+      database_name: "default"
 
 # Vector database (chroma) path
 # vector_db_path: ./.chroma_db

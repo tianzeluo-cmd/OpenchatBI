@@ -1,8 +1,7 @@
 """System prompt templates and business configuration."""
 
-import importlib.resources
-
 from openchatbi import config
+from openchatbi.prompts.manager import get_prompt_text
 
 # Global cache variables for lazy loading (only for file I/O operations)
 _dialect_rules_cache = None
@@ -12,6 +11,8 @@ _table_selection_prompt_template_cache = None
 _text2sql_prompt_template_cache = None
 _visualization_prompt_template_cache = None
 _summary_prompt_template_cache = None
+_router_prompt_template_cache = None
+_es_table_selection_prompt_template_cache = None
 
 
 def get_basic_knowledge():
@@ -50,15 +51,8 @@ def get_dialect_rules():
     """Get SQL dialect rules with lazy loading and caching."""
     global _dialect_rules_cache
     if _dialect_rules_cache is None:
-        dialect_dir = importlib.resources.files("openchatbi.prompts.sql_dialect")
         _dialect_rules_cache = {}
-
-        for item in dialect_dir.iterdir():
-            if item.is_file() and item.name.endswith(".md"):
-                dialect_name = item.name[:-3]
-                with item.open() as f:
-                    prompt = f.read()
-                    _dialect_rules_cache[dialect_name] = prompt
+        _dialect_rules_cache["presto"] = get_prompt_text("sql_dialect_presto")
     return _dialect_rules_cache
 
 
@@ -66,9 +60,7 @@ def get_agent_prompt_template() -> str:
     """Get agent prompt template with caching."""
     global _agent_prompt_template_cache
     if _agent_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("agent_prompt.md").open("r") as f:
-            prompt = f.read()
-
+        prompt = get_prompt_text("agent_prompt")
         _agent_prompt_template_cache = (
             prompt.replace("[organization]", get_organization())
             .replace("[basic_knowledge_glossary]", get_basic_knowledge())
@@ -81,9 +73,7 @@ def get_extraction_prompt_template() -> str:
     """Get extraction prompt template with caching."""
     global _extraction_prompt_template_cache
     if _extraction_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("extraction_prompt.md").open("r") as f:
-            prompt = f.read()
-
+        prompt = get_prompt_text("extraction_prompt")
         _extraction_prompt_template_cache = prompt.replace("[organization]", get_organization()).replace(
             "[basic_knowledge_glossary]", get_basic_knowledge()
         )
@@ -94,20 +84,32 @@ def get_table_selection_prompt_template() -> str:
     """Get table selection prompt template with caching."""
     global _table_selection_prompt_template_cache
     if _table_selection_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("schema_linking_prompt.md").open("r") as f:
-            prompt = f.read()
-        _table_selection_prompt_template_cache = prompt.replace("[organization]", get_organization()).replace(
-            "[basic_knowledge_glossary]", get_basic_knowledge()
+        prompt = get_prompt_text("schema_linking_prompt")
+        _table_selection_prompt_template_cache = (
+            prompt.replace("[organization]", get_organization())
+            .replace("[basic_knowledge_glossary]", get_basic_knowledge())
+            .replace("[data_warehouse_introduction]", get_data_warehouse_introduction())
         )
     return _table_selection_prompt_template_cache
+
+
+def get_es_table_selection_prompt_template() -> str:
+    """Get Elasticsearch schema selection prompt template with caching."""
+    global _es_table_selection_prompt_template_cache
+    if _es_table_selection_prompt_template_cache is None:
+        prompt = get_prompt_text("es_schema_linking_prompt")
+        _es_table_selection_prompt_template_cache = (
+            prompt.replace("[organization]", get_organization())
+            .replace("[basic_knowledge_glossary]", get_basic_knowledge())
+        )
+    return _es_table_selection_prompt_template_cache
 
 
 def get_text2sql_prompt_template() -> str:
     """Get text2sql prompt template with caching."""
     global _text2sql_prompt_template_cache
     if _text2sql_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("text2sql_prompt.md").open("r") as f:
-            prompt = f.read()
+        prompt = get_prompt_text("text2sql_prompt")
         _text2sql_prompt_template_cache = (
             prompt.replace("[organization]", get_organization())
             .replace("[basic_knowledge_glossary]", get_basic_knowledge())
@@ -120,8 +122,7 @@ def get_visualization_prompt_template() -> str:
     """Get visualization prompt template with caching."""
     global _visualization_prompt_template_cache
     if _visualization_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("visualization_prompt.md").open("r") as f:
-            _visualization_prompt_template_cache = f.read()
+        _visualization_prompt_template_cache = get_prompt_text("visualization_prompt")
     return _visualization_prompt_template_cache
 
 
@@ -129,9 +130,16 @@ def get_summary_prompt_template() -> str:
     """Get summary prompt template with caching."""
     global _summary_prompt_template_cache
     if _summary_prompt_template_cache is None:
-        with importlib.resources.files("openchatbi.prompts").joinpath("summary_prompt.md").open("r") as f:
-            _summary_prompt_template_cache = f.read()
+        _summary_prompt_template_cache = get_prompt_text("summary_prompt")
     return _summary_prompt_template_cache
+
+
+def get_router_prompt_template() -> str:
+    """Get router prompt template with caching."""
+    global _router_prompt_template_cache
+    if _router_prompt_template_cache is None:
+        _router_prompt_template_cache = get_prompt_text("router_prompt")
+    return _router_prompt_template_cache
 
 
 def get_text2sql_dialect_prompt_template(dialect: str) -> str:
@@ -150,7 +158,7 @@ def reset_cache():
     global _dialect_rules_cache, _agent_prompt_template_cache
     global _extraction_prompt_template_cache, _table_selection_prompt_template_cache
     global _text2sql_prompt_template_cache, _visualization_prompt_template_cache
-    global _summary_prompt_template_cache
+    global _summary_prompt_template_cache, _router_prompt_template_cache, _es_table_selection_prompt_template_cache
 
     _dialect_rules_cache = None
     _agent_prompt_template_cache = None
@@ -159,3 +167,5 @@ def reset_cache():
     _text2sql_prompt_template_cache = None
     _visualization_prompt_template_cache = None
     _summary_prompt_template_cache = None
+    _router_prompt_template_cache = None
+    _es_table_selection_prompt_template_cache = None

@@ -1,0 +1,22 @@
+default.article_test:
+  description: 文章索引，包含标题、作者和浏览量
+  mapping:
+    _meta:
+      description: 文章索引，包含标题、作者和浏览量
+    properties:
+      author:
+        fields:
+          keyword:
+            ignore_above: 256
+            type: keyword
+        type: text
+      title:
+        fields:
+          keyword:
+            ignore_above: 256
+            type: keyword
+        type: text
+      views:
+        type: long
+  query_rule: ''
+  selection_rule: ''

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from openchatbi import config
 from openchatbi.agent_graph import build_agent_graph_async
+from openchatbi.observability import enrich_run_config
 from openchatbi.utils import get_report_download_response
 
 # Session state storage: session_id -> state
@@ -54,6 +55,8 @@ class UserRequest(BaseModel):
     user_id: str | None = "default"
     session_id: str | None = "default"
     provider: str | None = None
+    tags: list[str] | None = None
+    metadata: dict[str, Any] | None = None
 
 
 @app.post("/chat/stream")
@@ -67,7 +70,15 @@ async def chat_stream(req: UserRequest):
     user_session_id = f"{user_id}-{session_id}"
 
     stream_input = {"messages": [("user", req.input)]}
-    config = {"configurable": {"thread_id": user_session_id, "user_id": user_id}}
+    run_config = enrich_run_config(
+        None,
+        config=config.get(),
+        user_id=user_id,
+        thread_id=user_session_id,
+        provider=provider,
+        tags=req.tags,
+        metadata=req.metadata,
+    )
 
     try:
         graph = await get_or_build_graph(provider)
@@ -77,7 +88,7 @@ async def chat_stream(req: UserRequest):
     async def event_generator():
         """Generate streaming events from the graph."""
         async for _namespace, event_type, event_value in graph.astream(
-            stream_input, config=config, stream_mode=["updates", "messages"], subgraphs=True
+            stream_input, config=run_config, stream_mode=["updates", "messages"], subgraphs=True
         ):
             text = ""
             if event_type == "messages":

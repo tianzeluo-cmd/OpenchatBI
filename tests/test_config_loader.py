@@ -187,6 +187,48 @@ class TestConfigLoader:
         assert config.catalog_store is not None
         assert hasattr(config.catalog_store, "get_table_list")
 
+    def test_load_config_with_catalog_store_auto_load(self, temp_dir):
+        """Test catalog_store.auto_load is forwarded without duplicate kwargs."""
+        config_data = {
+            "organization": "TestOrg",
+            "catalog_store": {
+                "store_type": "file_system",
+                "data_path": str(temp_dir / "catalog_data"),
+                "auto_load": False,
+            },
+            "data_warehouse_config": {"uri": "sqlite:///:memory:", "include_tables": None, "database_name": "test_db"},
+            "default_llm": {"class": "langchain_openai.ChatOpenAI", "params": {"model": "gpt-4"}},
+            "embedding_model": {
+                "class": "langchain_openai.OpenAIEmbeddings",
+                "params": {"model": "text-embedding-ada-002"},
+            },
+        }
+
+        config_file = temp_dir / "test_config.yaml"
+        with open(config_file, "w") as f:
+            yaml.dump(config_data, f)
+
+        loader = ConfigLoader()
+        mock_store = MagicMock()
+
+        with (
+            patch("langchain_openai.ChatOpenAI") as mock_openai,
+            patch("langchain_openai.OpenAIEmbeddings") as mock_embeddings,
+            patch("openchatbi.config_loader.create_catalog_store", return_value=mock_store) as mock_create_catalog_store,
+        ):
+            mock_openai.return_value = MagicMock()
+            mock_embeddings.return_value = MagicMock()
+
+            loader.load(str(config_file))
+
+        mock_create_catalog_store.assert_called_once_with(
+            store_type="file_system",
+            data_path=str(temp_dir / "catalog_data"),
+            auto_load=False,
+            data_warehouse_config=config_data["data_warehouse_config"],
+        )
+        assert loader.get().catalog_store is mock_store
+
     def test_load_config_with_llm_configs(self, temp_dir):
         """Test loading configuration with LLM configs."""
         config_data = {

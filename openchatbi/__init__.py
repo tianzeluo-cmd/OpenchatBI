@@ -11,8 +11,8 @@ config = ConfigLoader()
 # Skip config loading during documentation build
 if not os.environ.get("SPHINX_BUILD"):
     config.load()
-else:
-    config.set({})
+
+from openchatbi.sdk import OpenChatBILLMConfig, OpenChatBISDK, create_sdk
 
 
 def get_default_graph():
@@ -34,3 +34,12 @@ def get_default_graph():
     return build_agent_graph_sync(
         config.get().catalog_store, checkpointer=checkpointer, memory_store=get_sync_memory_store()
     )
+
+
+__all__ = [
+    "OpenChatBILLMConfig",
+    "OpenChatBISDK",
+    "config",
+    "create_sdk",
+    "get_default_graph",
+]
